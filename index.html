@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Korektor LJK Otomatis</title>
+    
+    <!-- PWA Setup -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Korektor LJK">
+    <link rel="manifest" href="data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%22Koreksi%20LJK%20Otomatis%22%2C%22short_name%22%3A%22Korektor%20LJK%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f3f4f6%22%2C%22theme_color%22%3A%22%232563eb%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22logo.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%7D%5D%7D">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @media print {
+            body { background: white; }
+            #app-header, #controls-section, #tabs-nav, .no-print { display: none !important; }
+            #preview-section { width: 100%; margin: 0; padding: 0; box-shadow: none; }
+            .a4-container { box-shadow: none; margin: 0; width: 100%; height: 100%; page-break-after: avoid; }
+            @page { size: A4 portrait; margin: 0; }
+        }
+
+        .a4-container {
+            width: 210mm;
+            min-height: 297mm;
+            background: white;
+            margin: 0 auto;
+            position: relative;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            padding: 10mm 15mm; /* Lebih ringkas */
+            box-sizing: border-box;
+            font-family: 'Times New Roman', Times, serif; /* Font resmi LJK */
+        }
+
+        /* Splash Screen */
+        #splash-screen {
+            position: fixed; inset: 0; background-color: #2563eb;
+            z-index: 9999; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: white;
+            transition: opacity 0.5s, visibility 0.5s;
+        }
+
+        /* LJK Box Styles */
+        .choice-box {
+            width: 14px; height: 14px;
+            border: 1px solid #000;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: bold; font-family: Arial, sans-serif;
+            cursor: pointer; position: relative;
+        }
+        .choice-box.filled::after {
+            content: 'X'; position: absolute; font-size: 16px;
+            color: black; font-weight: bold; font-family: sans-serif;
+        }
+        
+        .compact-input {
+            border-bottom: 1px dotted #000;
+            display: inline-block; width: 100%; min-height: 20px;
+        }
+
+        /* Camera Scanner Styles */
+        #camera-container {
+            position: relative; width: 100%; max-width: 500px; margin: 0 auto;
+            border-radius: 0.5rem; overflow: hidden; background: #000;
+        }
+        #camera-feed {
+            width: 100%; height: auto; display: block;
+        }
+        #scanner-overlay {
+            position: absolute; top: 15%; left: 10%; right: 10%; bottom: 15%;
+            border: 2px solid #22c55e; /* Hijau */
+            box-shadow: 0 0 0 1000px rgba(0,0,0,0.5); /* Gelapkan area luar */
+            z-index: 10;
+        }
+        .overlay-text {
+            position: absolute; top: -30px; left: 0; right: 0; text-align: center;
+            color: white; font-weight: bold; text-shadow: 1px 1px 2px black; font-size: 14px;
+        }
+        #result-canvas {
+            width: 100%; height: auto; display: none; margin-top: 10px; border-radius: 8px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 flex flex-col min-h-screen">
+
+    <!-- Splash Screen -->
+    <div id="splash-screen">
+        <img src="logo.png" alt="Logo" class="w-32 h-32 rounded-3xl shadow-2xl mb-6 object-cover bg-white" onerror="this.src='https://cdn-icons-png.flaticon.com/512/3234/3234972.png'">
+        <p class="text-blue-200 text-sm tracking-[0.2em] font-medium uppercase mt-4">design by cikguujunid</p>
+    </div>
+
+    <!-- Header Aplikasi -->
+    <header id="app-header" class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-20">
+        <div class="max-w-6xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <img src="logo.png" alt="Logo" class="w-8 h-8 rounded bg-white object-cover" onerror="this.style.display='none'">
+                <h1 class="text-xl font-bold">Korektor LJK</h1>
+            </div>
+            <div class="flex space-x-1 bg-blue-700 p-1 rounded-lg" id="tabs-nav">
+                <button onclick="switchTab('create')" id="tab-create" class="px-4 py-1.5 rounded-md text-sm font-medium bg-white text-blue-600 shadow transition">Buat LJK</button>
+                <button onclick="switchTab('scan')" id="tab-scan" class="px-4 py-1.5 rounded-md text-sm font-medium text-white hover:bg-blue-500 transition">Scan Kamera</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-6xl mx-auto w-full p-4 flex flex-col md:flex-row gap-6">
+        
+        <!-- ================= TAB 1: BUAT LJK ================= -->
+        <section id="create-view" class="w-full flex flex-col md:flex-row gap-6">
+            <!-- Panel Kontrol -->
+            <div id="controls-section" class="w-full md:w-1/3 bg-white p-5 rounded-lg shadow-sm border border-gray-200 h-fit">
+                <h2 class="text-lg font-bold mb-4 border-b pb-2">Pengaturan LJK</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Judul Ujian</label>
+                        <input type="text" id="exam-title" value="UJIAN AKHIR SEMESTER" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Jumlah Soal PG (Max 50)</label>
+                        <input type="number" id="pg-count" value="40" min="1" max="50" class="w-full border border-gray-300 rounded px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Jumlah Soal Essai</label>
+                        <input type="number" id="essay-count" value="5" min="0" max="10" class="w-full border border-gray-300 rounded px-3 py-2 text-sm">
+                    </div>
+                    <button onclick="generateLJK()" class="w-full bg-blue-100 text-blue-700 font-semibold py-2 rounded border border-blue-300 hover:bg-blue-200 mt-2">
+                        Perbarui Tampilan LJK
+                    </button>
+                    <button onclick="window.print()" class="w-full bg-green-600 text-white font-bold py-3 rounded shadow hover:bg-green-700 flex items-center justify-center gap-2 mt-4">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z" clip-rule="evenodd" /></svg>
+                        Cetak LJK (A4)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Preview Kertas LJK -->
+            <div id="preview-section" class="w-full md:w-2/3 overflow-x-auto bg-gray-200 p-2 md:p-4 rounded border flex justify-center">
+                <div class="a4-container" id="ljk-paper">
+                    
+                    <!-- Kop Surat Ringkas -->
+                    <div class="flex items-center border-b-2 border-black pb-2 mb-3">
+                        <img src="logo.png" alt="Logo" class="w-16 h-16 object-cover mr-4" onerror="this.style.display='none'">
+                        <div class="flex-grow text-center pr-16"> <!-- Padding right to offset logo width -->
+                            <h1 class="text-xl font-bold uppercase tracking-wide m-0">SD NEGERI 008 PURNAMA</h1>
+                            <h2 id="preview-title" class="text-sm font-bold mt-1 m-0">LEMBAR JAWABAN KOMPUTER</h2>
+                        </div>
+                    </div>
+
+                    <!-- Data Diri Ringkas (Grid 2 Kolom) -->
+                    <div class="grid grid-cols-2 gap-x-6 gap-y-2 mb-4 text-[13px]">
+                        <div class="flex"><span class="w-24">Nama</span><span class="mr-1">:</span><span class="compact-input"></span></div>
+                        <div class="flex"><span class="w-24">Kelas</span><span class="mr-1">:</span><span class="compact-input"></span></div>
+                        <div class="flex"><span class="w-24">No. Peserta</span><span class="mr-1">:</span><span class="compact-input"></span></div>
+                        <div class="flex"><span class="w-24">Tanggal</span><span class="mr-1">:</span><span class="compact-input"></span></div>
+                        <div class="flex col-span-2"><span class="w-24">Mata Pelajaran</span><span class="mr-1">:</span><span class="compact-input"></span></div>
+                    </div>
+
+                    <!-- Petunjuk Singkat -->
+                    <div class="border border-black p-2 mb-4 text-[11px] bg-gray-50 flex items-center gap-2">
+                        <strong>Petunjuk:</strong> Gunakan pulpen hitam/biru. Beri tanda silang (X) pada kotak jawaban yang benar. Jika salah, coret dua kali (==) dan silang jawaban baru.
+                        Contoh: <div class="choice-box">X</div>
+                    </div>
+
+                    <!-- Area Pilihan Ganda (4 Lajur) -->
+                    <div id="pg-container" class="grid grid-cols-4 gap-4 text-[12px]">
+                        <!-- Dibuat otomatis oleh JS -->
+                    </div>
+
+                    <!-- Area Essai -->
+                    <div id="essay-container" class="mt-4">
+                        <!-- Dibuat otomatis oleh JS -->
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= TAB 2: LIVE SCAN & KOREKSI ================= -->
+        <section id="scan-view" class="w-full hidden max-w-2xl mx-auto flex flex-col gap-4">
+            
+            <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                <h2 class="font-bold mb-2">1. Masukkan Kunci Jawaban</h2>
+                <input type="text" id="answer-key" placeholder="Contoh: AABCCBDDAA..." class="w-full border border-gray-300 rounded px-3 py-2 uppercase tracking-widest font-mono text-sm focus:ring-2 focus:ring-blue-500">
+                <p class="text-xs text-gray-500 mt-1">Ketik huruf A/B/C/D berurutan sesuai jumlah soal tanpa spasi.</p>
+            </div>
+
+            <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200 text-center">
+                <h2 class="font-bold mb-4">2. Scan LJK Siswa</h2>
+                
+                <!-- Container Kamera -->
+                <div id="camera-container" class="hidden relative shadow-lg">
+                    <video id="camera-feed" autoplay playsinline></video>
+                    <div id="scanner-overlay">
+                        <div class="overlay-text">Posisikan LJK (Area A,B,C,D) dalam kotak ini</div>
+                        <!-- Corner markers for UI visual -->
+                        <div class="absolute top-0 left-0 w-4 h-4 border-t-4 border-l-4 border-green-500"></div>
+                        <div class="absolute top-0 right-0 w-4 h-4 border-t-4 border-r-4 border-green-500"></div>
+                        <div class="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-green-500"></div>
+                        <div class="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-green-500"></div>
+                    </div>
+                </div>
+
+                <canvas id="result-canvas"></canvas>
+
+                <div class="mt-4 flex gap-2 justify-center">
+                    <button id="btn-start-cam" onclick="startCamera()" class="bg-blue-600 text-white font-bold py-3 px-6 rounded shadow hover:bg-blue-700 flex-1">
+                        Buka Kamera
+                    </button>
+                    <button id="btn-snap" onclick="snapAndScan()" class="hidden bg-green-600 text-white font-bold py-3 px-6 rounded shadow hover:bg-green-700 flex-1 items-center justify-center gap-2">
+                        📸 SNAP & KOREKSI
+                    </button>
+                    <button id="btn-stop-cam" onclick="stopCamera()" class="hidden bg-gray-200 text-gray-700 font-bold py-3 px-4 rounded shadow hover:bg-gray-300">
+                        Batal
+                    </button>
+                </div>
+            </div>
+
+            <!-- Hasil Koreksi -->
+            <div id="scan-results" class="hidden bg-white p-5 rounded-lg shadow-sm border border-gray-200 text-center">
+                <h2 class="font-bold text-xl mb-4 border-b pb-2">Hasil Koreksi</h2>
+                <div class="flex justify-center items-center gap-8 mb-4">
+                    <div class="text-center">
+                        <p class="text-sm text-gray-500">Benar</p>
+                        <p id="res-benar" class="text-3xl font-bold text-green-600">0</p>
+                    </div>
+                    <div class="text-center">
+                        <p class="text-sm text-gray-500">Salah</p>
+                        <p id="res-salah" class="text-3xl font-bold text-red-600">0</p>
+                    </div>
+                    <div class="text-center">
+                        <p class="text-sm text-gray-500">Nilai (Skor)</p>
+                        <p id="res-skor" class="text-4xl font-black text-blue-600">0</p>
+                    </div>
+                </div>
+                <div class="text-left text-sm bg-gray-50 p-3 rounded border" id="res-detail">
+                    <!-- Detail jawaban muncul disini -->
+                </div>
+            </div>
+            
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="mt-auto py-4 text-center text-gray-400 text-xs font-medium no-print">
+        design by cikguujunid
+    </footer>
+
+    <script>
+        // Splash screen logic
+        window.addEventListener('load', () => {
+            generateLJK(); // Load default
+            setTimeout(() => {
+                const splash = document.getElementById('splash-screen');
+                if(splash) {
+                    splash.style.opacity = '0';
+                    setTimeout(() => splash.remove(), 500);
+                }
+            }, 1500);
+        });
+
+        // ================= LOGIKA TAB =================
+        function switchTab(mode) {
+            const createView = document.getElementById('create-view');
+            const scanView = document.getElementById('scan-view');
+            const tabCreate = document.getElementById('tab-create');
+            const tabScan = document.getElementById('tab-scan');
+
+            if (mode === 'create') {
+                createView.classList.remove('hidden');
+                scanView.classList.add('hidden');
+                tabCreate.className = "px-4 py-1.5 rounded-md text-sm font-medium bg-white text-blue-600 shadow transition";
+                tabScan.className = "px-4 py-1.5 rounded-md text-sm font-medium text-white hover:bg-blue-500 transition";
+                stopCamera(); // Matikan kamera jika pindah tab
+            } else {
+                createView.classList.add('hidden');
+                scanView.classList.remove('hidden');
+                tabScan.className = "px-4 py-1.5 rounded-md text-sm font-medium bg-white text-blue-600 shadow transition";
+                tabCreate.className = "px-4 py-1.5 rounded-md text-sm font-medium text-white hover:bg-blue-500 transition";
+            }
+        }
+
+        // ================= LOGIKA BUAT LJK (SELEMBAR) =================
+        function generateLJK() {
+            const title = document.getElementById('exam-title').value;
+            const pgCount = parseInt(document.getElementById('pg-count').value) || 40;
+            const essayCount = parseInt(document.getElementById('essay-count').value) || 5;
+
+            document.getElementById('preview-title').innerText = title;
+
+            const pgContainer = document.getElementById('pg-container');
+            const essayContainer = document.getElementById('essay-container');
+            
+            pgContainer.innerHTML = '';
+            essayContainer.innerHTML = '';
+
+            // Generate PG (4 Lajur)
+            // Membagi soal ke dalam 4 kolom dengan urutan vertikal
+            const cols = 4;
+            const rowsPerCol = Math.ceil(pgCount / cols);
+            const options = ['A', 'B', 'C', 'D'];
+
+            for (let c = 0; c < cols; c++) {
+                let colDiv = document.createElement('div');
+                colDiv.className = 'flex flex-col gap-1';
+                
+                for (let r = 0; r < rowsPerCol; r++) {
+                    let num = (r + 1) + (c * rowsPerCol);
+                    if (num > pgCount) break;
+
+                    let rowDiv = document.createElement('div');
+                    rowDiv.className = 'flex items-center gap-1.5';
+                    
+                    let numSpan = document.createElement('span');
+                    numSpan.className = 'w-5 text-right font-bold';
+                    numSpan.innerText = num + '.';
+                    rowDiv.appendChild(numSpan);
+
+                    options.forEach(opt => {
+                        let box = document.createElement('div');
+                        box.className = 'choice-box';
+                        box.innerText = opt;
+                        box.onclick = function() {
+                            // Simulasi coretan pulpen (hanya visual di browser)
+                            let siblings = this.parentElement.querySelectorAll('.choice-box');
+                            siblings.forEach(s => s.classList.remove('filled'));
+                            this.classList.add('filled');
+                        };
+                        rowDiv.appendChild(box);
+                    });
+                    colDiv.appendChild(rowDiv);
+                }
+                pgContainer.appendChild(colDiv);
+            }
+
+            // Generate Essai yang ringkas
+            if (essayCount > 0) {
+                let esHeader = document.createElement('h3');
+                esHeader.className = 'font-bold text-[13px] border-b border-black pb-1 mb-2';
+                esHeader.innerText = 'II. ESSAI';
+                essayContainer.appendChild(esHeader);
+
+                for (let i = 1; i <= essayCount; i++) {
+                    let eDiv = document.createElement('div');
+                    eDiv.className = 'mb-4 flex gap-2';
+                    eDiv.innerHTML = `<span class="font-bold text-[12px]">${i}.</span> <div class="border-b border-dotted border-gray-400 w-full mt-3 h-4"></div>`;
+                    essayContainer.appendChild(eDiv);
+                }
+            }
+        }
+
+        // ================= LOGIKA KAMERA LIVE SCAN =================
+        let videoStream = null;
+        const videoElement = document.getElementById('camera-feed');
+        const cameraContainer = document.getElementById('camera-container');
+        const canvasResult = document.getElementById('result-canvas');
+        const ctxResult = canvasResult.getContext('2d');
+        const btnStart = document.getElementById('btn-start-cam');
+        const btnSnap = document.getElementById('btn-snap');
+        const btnStop = document.getElementById('btn-stop-cam');
+        const resultsDiv = document.getElementById('scan-results');
+
+        async function startCamera() {
+            try {
+                // Minta akses kamera belakang
+                videoStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } 
+                });
+                videoElement.srcObject = videoStream;
+                
+                cameraContainer.classList.remove('hidden');
+                canvasResult.style.display = 'none';
+                resultsDiv.classList.add('hidden');
+                
+                btnStart.classList.add('hidden');
+                btnSnap.classList.remove('hidden');
+                btnStop.classList.remove('hidden');
+                btnSnap.classList.add('flex');
+            } catch (err) {
+                alert("Gagal mengakses kamera: " + err.message + ". Pastikan Anda memberikan izin kamera.");
+            }
+        }
+
+        function stopCamera() {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            cameraContainer.classList.add('hidden');
+            btnStart.classList.remove('hidden');
+            btnSnap.classList.add('hidden');
+            btnStop.classList.add('hidden');
+            btnSnap.classList.remove('flex');
+        }
+
+        // ================= ALGORITMA SNAP & ANALISA PIKSEL =================
+        function snapAndScan() {
+            const keyInput = document.getElementById('answer-key').value.toUpperCase().replace(/\s/g, '');
+            if (!keyInput) {
+                alert("Harap masukkan Kunci Jawaban terlebih dahulu!");
+                return;
+            }
+
+            // 1. Ambil frame gambar saat ini
+            const overlay = document.getElementById('scanner-overlay');
+            
+            // Hitung ukuran asli video vs ukuran tampil di layar
+            const scaleX = videoElement.videoWidth / videoElement.clientWidth;
+            const scaleY = videoElement.videoHeight / videoElement.clientHeight;
+
+            // Hitung posisi area hijau (overlay) di dalam video asli
+            const rect = overlay.getBoundingClientRect();
+            const videoRect = videoElement.getBoundingClientRect();
+            
+            const sx = (rect.left - videoRect.left) * scaleX;
+            const sy = (rect.top - videoRect.top) * scaleY;
+            const sWidth = rect.width * scaleX;
+            const sHeight = rect.height * scaleY;
+
+            // Atur canvas untuk menampung HANYA area di dalam kotak hijau
+            canvasResult.width = sWidth;
+            canvasResult.height = sHeight;
+            
+            // Gambar potongan tersebut ke canvas
+            ctxResult.drawImage(videoElement, sx, sy, sWidth, sHeight, 0, 0, sWidth, sHeight);
+            
+            // Tampilkan hasil potret, matikan kamera
+            stopCamera();
+            canvasResult.style.display = 'block';
+
+            // 2. Mulai proses analisa gambar (Grayscale Intensity)
+            const imgData = ctxResult.getImageData(0, 0, sWidth, sHeight);
+            const data = imgData.data;
+
+            // Parameter Grid (Karena LJK di set 4 lajur, dan max 50 soal, rata-rata 13 baris/lajur)
+            // Sistem OMR simpel ini akan membagi kotak jadi 4 kolom besar.
+            // Di tiap kolom besar dibagi jadi 4 sub-kolom (A, B, C, D) dan N baris.
+            
+            const numQuestions = keyInput.length;
+            const cols = 4; // 4 Lajur
+            const rowsPerCol = Math.ceil(numQuestions / cols);
+            const options = ['A', 'B', 'C', 'D'];
+            
+            let userAnswers = [];
+            let correctCount = 0;
+            let detailHtml = '';
+
+            // Estimasi lebar/tinggi per kotak berdasarkan pembagian
+            const colWidth = sWidth / cols;
+            const rowHeight = sHeight / rowsPerCol;
+
+            // Visual Feedback (Menggambar grid di canvas)
+            ctxResult.strokeStyle = 'rgba(255,0,0,0.3)';
+            ctxResult.lineWidth = 1;
+
+            for (let c = 0; c < cols; c++) {
+                for (let r = 0; r < rowsPerCol; r++) {
+                    let qNum = (r + 1) + (c * rowsPerCol);
+                    if (qNum > numQuestions) break;
+
+                    let qStartX = c * colWidth;
+                    let qStartY = r * rowHeight;
+                    
+                    // Kita asumsikan kotak A, B, C, D ada di 60% sebelah kanan dari masing-masing lajur (karena kiri untuk angka)
+                    let optionsAreaX = qStartX + (colWidth * 0.3); // Abaikan 30% area kiri
+                    let optionsAreaW = colWidth * 0.7;
+                    let optBoxWidth = optionsAreaW / 4;
+
+                    let darkestOpt = -1;
+                    let maxDarkness = 0;
+
+                    for (let opt = 0; opt < 4; opt++) {
+                        let bx = Math.floor(optionsAreaX + (opt * optBoxWidth));
+                        let by = Math.floor(qStartY);
+                        let bw = Math.floor(optBoxWidth);
+                        let bh = Math.floor(rowHeight);
+
+                        // Gambar box grid untuk debug visual
+                        ctxResult.strokeRect(bx, by, bw, bh);
+
+                        // Hitung rata-rata kegelapan di kotak ini
+                        let darkness = 0;
+                        let pixels = 0;
+                        
+                        // Cek area sedikit ke dalam agar border tidak terhitung
+                        let paddingX = Math.floor(bw * 0.2); 
+                        let paddingY = Math.floor(bh * 0.2);
+
+                        for(let y = by + paddingY; y < by + bh - paddingY; y++) {
+                            for(let x = bx + paddingX; x < bx + bw - paddingX; x++) {
+                                // Index pixel di canvas data
+                                let idx = (y * Math.floor(sWidth) + x) * 4;
+                                if(idx < data.length) {
+                                    let red = data[idx];
+                                    let green = data[idx+1];
+                                    let blue = data[idx+2];
+                                    
+                                    // Grayscale sederhana: makin kecil nilainya makin gelap (hitam)
+                                    let gray = (red + green + blue) / 3;
+                                    // Balik nilainya: 255 = hitam pekat, 0 = putih
+                                    let intensity = 255 - gray; 
+                                    darkness += intensity;
+                                    pixels++;
+                                }
+                            }
+                        }
+                        
+                        let avgDarkness = darkness / pixels;
+                        // Jika cukup gelap dan lebih gelap dari kotak lainnya
+                        if (avgDarkness > 40 && avgDarkness > maxDarkness) { 
+                            maxDarkness = avgDarkness;
+                            darkestOpt = opt;
+                        }
+                    }
+
+                    // Tentukan jawaban
+                    let ans = darkestOpt !== -1 ? options[darkestOpt] : '-';
+                    let keyAns = keyInput[qNum - 1] || '?';
+                    let isCorrect = ans === keyAns;
+                    
+                    if (isCorrect) correctCount++;
+                    
+                    detailHtml += `<span class="${isCorrect ? 'text-green-700' : 'text-red-600'} inline-block w-20">No.${qNum}: ${ans} ${isCorrect ? '✓' : '(K:'+keyAns+')'}</span>`;
+                    
+                    // Tandai di canvas
+                    if (darkestOpt !== -1) {
+                         let markX = optionsAreaX + (darkestOpt * optBoxWidth) + (optBoxWidth/2);
+                         let markY = qStartY + (rowHeight/2);
+                         ctxResult.fillStyle = isCorrect ? 'rgba(0,255,0,0.6)' : 'rgba(255,0,0,0.6)';
+                         ctxResult.beginPath();
+                         ctxResult.arc(markX, markY, 8, 0, 2*Math.PI);
+                         ctxResult.fill();
+                    }
+                }
+            }
+
+            // 3. Tampilkan Hasil
+            let skor = Math.round((correctCount / numQuestions) * 100);
+            document.getElementById('res-benar').innerText = correctCount;
+            document.getElementById('res-salah').innerText = numQuestions - correctCount;
+            document.getElementById('res-skor').innerText = skor;
+            document.getElementById('res-detail').innerHTML = detailHtml;
+            resultsDiv.classList.remove('hidden');
+
+            // Gulir ke bawah agar hasil terlihat
+            resultsDiv.scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
